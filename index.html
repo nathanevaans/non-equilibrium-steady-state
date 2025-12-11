@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Rotating OU Diffusion in ℝ²</title>
+    <style>
+        :root {
+          color-scheme: dark;
+          --bg: #05030a;
+          --panel: #111322;
+          --accent: #4fd1c5;
+          --accent-soft: rgba(79, 209, 197, 0.15);
+          --text: #f9fafb;
+          --muted: #a0aec0;
+        }
+
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+        }
+
+        body {
+          font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          background: radial-gradient(circle at top, #1a202c 0, #05030a 55%);
+          color: var(--text);
+          min-height: 100vh;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 1.5rem;
+        }
+
+        .app {
+          max-width: 1200px;
+          width: 100%;
+          background: radial-gradient(circle at top left, rgba(79, 209, 197, 0.04), transparent 55%),
+                      radial-gradient(circle at bottom right, rgba(129, 140, 248, 0.05), transparent 60%),
+                      var(--panel);
+          border-radius: 1.5rem;
+          padding: 1.5rem;
+          box-shadow:
+            0 22px 45px rgba(0, 0, 0, 0.7),
+            0 0 0 1px rgba(255, 255, 255, 0.03);
+          display: grid;
+          gap: 1.5rem;
+          grid-template-columns: minmax(0, 3fr) minmax(0, 2.2fr);
+        }
+
+        @media (max-width: 960px) {
+          .app {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+
+        .left {
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+        }
+
+        .header {
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+          gap: 0.75rem;
+        }
+
+        h1 {
+          font-size: 1.4rem;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+          color: var(--muted);
+        }
+
+        .badge {
+          padding: 0.25rem 0.7rem;
+          border-radius: 999px;
+          font-size: 0.75rem;
+          border: 1px solid rgba(79, 209, 197, 0.5);
+          background: linear-gradient(135deg, rgba(79, 209, 197, 0.15), rgba(56, 189, 248, 0.1));
+          color: var(--accent);
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          white-space: nowrap;
+        }
+
+        .subtitle {
+          font-size: 0.9rem;
+          color: var(--muted);
+          line-height: 1.5;
+        }
+
+        .canvas-wrapper {
+          margin-top: 0.5rem;
+          border-radius: 1.25rem;
+          overflow: hidden;
+          background: radial-gradient(circle at center, #0b1020 0, #020309 70%);
+          border: 1px solid rgba(148, 163, 184, 0.18);
+          position: relative;
+        }
+
+        canvas {
+          width: 100%;
+          display: block;
+        }
+
+        #simCanvas {
+          height: auto;
+        }
+
+        .watermark {
+          position: absolute;
+          left: 1rem;
+          bottom: 0.7rem;
+          font-size: 0.75rem;
+          color: rgba(148, 163, 184, 0.7);
+          background: rgba(15, 23, 42, 0.7);
+          padding: 0.2rem 0.6rem;
+          border-radius: 999px;
+          backdrop-filter: blur(10px);
+        }
+
+        .controls {
+          margin-top: 0.8rem;
+          padding: 1rem 1rem 0.5rem;
+          border-radius: 1.25rem;
+          background: radial-gradient(circle at top, var(--accent-soft), transparent 65%);
+          border: 1px solid rgba(148, 163, 184, 0.25);
+          display: flex;
+          flex-direction: column;
+          gap: 0.9rem;
+        }
+
+        .control-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.75rem;
+          flex-wrap: wrap;
+          font-size: 0.85rem;
+        }
+
+        .control-row label {
+          font-weight: 500;
+          color: #e2e8f0;
+        }
+
+        .control-row span.value {
+          font-variant-numeric: tabular-nums;
+          color: var(--accent);
+        }
+
+        input[type="range"],
+        select {
+          width: 100%;
+          accent-color: var(--accent);
+          background: rgba(15, 23, 42, 0.7);
+          border-radius: 999px;
+          border: 1px solid rgba(148, 163, 184, 0.6);
+          color: var(--text);
+          padding: 0.25rem 0.75rem;
+          font-size: 0.8rem;
+        }
+
+        select {
+          cursor: pointer;
+        }
+
+        .buttons {
+          display: flex;
+          gap: 0.5rem;
+          flex-wrap: wrap;
+          margin-top: 0.4rem;
+        }
+
+        button {
+          border-radius: 999px;
+          border: 1px solid rgba(148, 163, 184, 0.5);
+          background: rgba(15, 23, 42, 0.95);
+          color: var(--text);
+          padding: 0.4rem 0.9rem;
+          font-size: 0.8rem;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.4rem;
+          transition: transform 0.08s ease-out, box-shadow 0.08s ease-out, background 0.12s;
+        }
+
+        button.primary {
+          border-color: rgba(79, 209, 197, 0.8);
+          background: linear-gradient(135deg, #22c1c3, #4fd1c5);
+          color: #0f172a;
+          font-weight: 600;
+          box-shadow: 0 10px 20px rgba(34, 193, 195, 0.25);
+        }
+
+        button:hover {
+          transform: translateY(-1px);
+          box-shadow: 0 7px 14px rgba(0, 0, 0, 0.35);
+          background: rgba(30, 64, 175, 0.9);
+        }
+
+        button.primary:hover {
+          background: linear-gradient(135deg, #1fb6b8, #38b2ac);
+          box-shadow: 0 10px 24px rgba(34, 193, 195, 0.35);
+        }
+
+        button:active {
+          transform: translateY(0);
+          box-shadow: none;
+        }
+
+        .right {
+          padding: 0.75rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.75rem;
+        }
+
+        .right h2 {
+          font-size: 1.05rem;
+          margin-bottom: 0.25rem;
+        }
+
+        .explanation {
+          font-size: 0.85rem;
+          color: var(--muted);
+          line-height: 1.6;
+        }
+
+        code {
+          font-family: "JetBrains Mono", SFMono-Regular, ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+          font-size: 0.8rem;
+          background: rgba(15, 23, 42, 0.9);
+          padding: 0.1rem 0.35rem;
+          border-radius: 0.35rem;
+          border: 1px solid rgba(148, 163, 184, 0.3);
+        }
+
+        .legend {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+          gap: 0.6rem;
+          margin-top: 0.25rem;
+        }
+
+        .legend-item {
+          display: flex;
+          align-items: center;
+          gap: 0.4rem;
+          font-size: 0.8rem;
+          color: var(--muted);
+        }
+
+        .legend-swatch {
+          width: 18px;
+          height: 18px;
+          border-radius: 999px;
+          border: 1px solid rgba(148, 163, 184, 0.5);
+        }
+
+        .swatch-arrows {
+          background: radial-gradient(circle at 30% 20%, rgba(248, 250, 252, 0.6), rgba(148, 163, 184, 0.45));
+        }
+
+        .swatch-particles {
+          background: radial-gradient(circle at center, rgba(56, 189, 248, 0.85), rgba(37, 99, 235, 0.4));
+        }
+
+        .swatch-trails {
+          background: radial-gradient(circle at center, rgba(79, 209, 197, 0.4), transparent);
+        }
+
+        .hist-card {
+          margin-top: 0.75rem;
+          padding: 0.8rem;
+          border-radius: 1.1rem;
+          background: rgba(15, 23, 42, 0.9);
+          border: 1px solid rgba(148, 163, 184, 0.35);
+        }
+
+        .hist-title {
+          font-size: 0.85rem;
+          margin-bottom: 0.4rem;
+          color: #e2e8f0;
+        }
+
+        #histCanvas {
+          width: 100%;
+          height: 180px;
+          display: block;
+        }
+
+        .math-notes-card {
+          grid-column: 1 / -1; /* span across left + right */
+          max-width: 1100px;
+          margin: 0.5rem auto 0;
+          padding: 1.25rem 1.5rem;
+          border-radius: 1.25rem;
+          background:
+            radial-gradient(circle at top left, rgba(79, 209, 197, 0.06), transparent 55%),
+            radial-gradient(circle at bottom right, rgba(129, 140, 248, 0.06), transparent 60%),
+            rgba(15, 23, 42, 0.98);
+          border: 1px solid rgba(148, 163, 184, 0.4);
+          color: #e5e7eb;
+          font-size: 0.9rem;
+          line-height: 1.6;
+        }
+
+        .math-notes-card h2 {
+          font-size: 1.05rem;
+          margin-bottom: 0.5rem;
+        }
+
+        .math-notes-card h3 {
+          font-size: 0.98rem;
+          margin: 1rem 0 0.25rem;
+        }
+
+        .math-notes-card p,
+        .math-notes-card ul {
+          color: #9ca3af;
+        }
+
+        .math-notes-card ul {
+          margin: 0.4rem 0 0.8rem 1.1rem;
+          padding-left: 0;
+        }
+
+        .w2-card {
+          margin-top: 0.75rem;
+          padding: 0.8rem;
+          border-radius: 1.1rem;
+          background: rgba(15, 23, 42, 0.9);
+          border: 1px solid rgba(148, 163, 184, 0.35);
+        }
+
+        .w2-title {
+          font-size: 0.85rem;
+          margin-bottom: 0.4rem;
+          color: #e2e8f0;
+        }
+
+        #w2Canvas {
+          width: 100%;
+          height: 160px;
+          display: block;
+        }
+    </style>
+    <!-- LaTeX rendering (optional but recommended for the notes below) -->
+    <script
+            id="MathJax-script"
+            async
+            src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js">
+    </script>
+</head>
+<body>
+<div class="app">
+    <div class="left">
+        <div class="header">
+            <h1>Rotating OU Diffusion</h1>
+            <div class="badge">Non-equilibrium steady state</div>
+        </div>
+        <p class="subtitle">
+            Particles follow an Ornstein–Uhlenbeck process in <code>ℝ²</code> with a rotational drift.
+            The stationary density is Gaussian and radially symmetric, but the probability currents
+            swirl around the origin.
+        </p>
+
+        <div class="canvas-wrapper">
+            <canvas id="simCanvas" width="600" height="600"></canvas>
+            <div class="watermark">ρ(x) ∝ exp(−|x|² / 2), j(x) ∝ ω Jx · ρ(x)</div>
+        </div>
+
+        <div class="controls">
+            <div class="control-row">
+                <label for="omegaRange">Rotation strength ω</label>
+                <span class="value" id="omegaValue">2.0</span>
+            </div>
+            <input id="omegaRange" type="range" min="0" max="5" step="0.1" value="2">
+
+            <div class="control-row">
+                <label for="particleRange">Number of particles (density mode)</label>
+                <span class="value" id="particleValue">1200</span>
+            </div>
+            <input id="particleRange" type="range" min="200" max="5000" step="100" value="1200">
+
+            <div class="control-row">
+                <label for="modeSelect">View mode</label>
+                <select id="modeSelect">
+                    <option value="density">Density cloud</option>
+                    <option value="trajectories">Trajectories (5 coloured paths)</option>
+                </select>
+            </div>
+
+            <div class="buttons">
+                <button id="toggleBtn" class="primary">⏸ Pause</button>
+                <button id="resetBtn">🔁 Reset particles</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="right">
+        <h2>What you are seeing</h2>
+        <p class="explanation">
+            We simulate
+            <br>
+            <code>dXₜ = (−Xₜ + ω J Xₜ) dt + √2 dWₜ</code>, with
+            <code>J = [[0, −1], [1, 0]]</code>.
+            The symmetric part <code>−Xₜ</code> yields an OU process with invariant
+            <code>ρ(x) ∝ exp(−|x|² / 2)</code>. The antisymmetric part <code>ω J Xₜ</code> is a
+            pure rotation, creating a non-zero steady-state current
+            <code>j(x) = ω (Jx) ρ(x)</code>.
+        </p>
+
+        <p class="explanation">
+            We initialise all particles on an annulus away from the origin (radius ≈ 3 with random angle),
+            so the system starts far from stationarity. As time evolves, particles are pulled towards 0
+            while being rotated, and (in density mode) the radial distribution of <code>r = |Xₜ|</code>
+            relaxes toward the 2D Gaussian’s radial law (Rayleigh).
+        </p>
+
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-swatch swatch-arrows"></div>
+                probability current field
+            </div>
+            <div class="legend-item">
+                <div class="legend-swatch swatch-particles"></div>
+                particles / path endpoints
+            </div>
+            <div class="legend-item">
+                <div class="legend-swatch swatch-trails"></div>
+                trails / trajectories
+            </div>
+        </div>
+
+        <!-- Histogram card: will be hidden in trajectories mode -->
+        <div class="hist-card" id="histCard">
+            <div class="hist-title">
+                Radial density of <code>r = |Xₜ|</code> (bars) vs Rayleigh <code>f(r) = r e^{−r²/2}</code> (red curve,
+                fixed)
+            </div>
+            <canvas id="histCanvas" width="400" height="180"></canvas>
+        </div>
+
+        <!-- NEW: Wasserstein distance card -->
+        <div class="w2-card" id="w2Card">
+            <div class="w2-title">
+                Wasserstein distance <code>W₂(μₜ, μ∞)</code> vs time
+            </div>
+            <canvas id="w2Canvas" width="400" height="160"></canvas>
+        </div>
+    </div>
+
+    <section class="math-notes-card">
+        <h2 style="font-size: 1.05rem; margin-bottom: 0.5rem;"> Mathematical notes: convergence and empirical laws </h2>
+        <p style="color:#9ca3af;"> The particles in the animation solve the 2D SDE \[ dX_t = (-X_t + \omega J X_t)\,dt +
+            \sqrt{2}\,dW_t, \qquad J = \begin{pmatrix}0 & -1\\[2pt] 1 & 0\end{pmatrix}. \] This can be written as \[
+            dX_t = -B X_t\,dt + \sqrt{2}\,dW_t, \qquad B = I - \omega J. \] </p>
+        <p style="color:#9ca3af;"> The symmetric part of \(B\) is \[ \frac{B + B^\top}{2} = I, \] so the invariant law
+            is the standard 2D Gaussian \[ \mu_\infty = \mathcal N(0, I_2), \qquad \rho_\infty(x) \propto
+            \exp\!\left(-\tfrac12\lvert x\rvert^2\right). \] The antisymmetric term \(\omega J\) is a pure rotation: it
+            does not change the invariant density, but it does create a non-zero stationary probability current \[ j(x)
+            = \omega (Jx)\,\rho_\infty(x), \] which is what you see as arrows curling around the origin. </p>
+        <h3 style="font-size: 0.98rem; margin: 1rem 0 0.25rem;"> Explicit law of \(X_t\) from a non-stationary
+            start </h3>
+        <p style="color:#9ca3af;"> This is a linear Gaussian system. For deterministic \(X_0 = x_0\), \[ X_t \sim
+            \mathcal N(m_t, C_t). \] The drift matrix is \(-B = -I + \omega J\), so \[ m_t = \mathbb E[X_t] = e^{(-I +
+            \omega J)t} x_0 = e^{-t} R_{\omega t}\,x_0, \] where \(R_{\theta}\) is rotation by angle \(\theta\). In
+            particular \[ \lVert m_t\rVert = e^{-t}\,\lVert x_0\rVert. \] </p>
+        <p style="color:#9ca3af;"> The covariance solves the Lyapunov ODE \[ \dot C_t = (-I + \omega J)C_t + C_t(-I -
+            \omega J) + 2I. \] Because \(J^\top = -J\), the antisymmetric parts cancel in the symmetric equation and we
+            get \[ \dot C_t = -2C_t + 2I. \] With deterministic start \(C_0 = 0\), this gives \[ C_t = (1 -
+            e^{-2t})\,I_2. \] So overall \[ X_t \sim \mathcal N\!\big(e^{-t} R_{\omega t} x_0,\ (1 - e^{-2t})I_2\big),
+            \qquad X_\infty \sim \mathcal N(0, I_2). \] </p>
+        <p style="color:#9ca3af;"> In the visualisation, we initialise all particles on (or near) a circle of radius
+            \(\lVert x_0\rVert \approx 3\) with random angle, so we start far from equilibrium and watch the law relax
+            towards \(\mathcal N(0, I_2)\) while rotating. </p>
+        <h3 style="font-size: 0.98rem; margin: 1rem 0 0.25rem;"> Wasserstein–2 distance to equilibrium </h3>
+        <p style="color:#9ca3af;"> Let \(\mu_t\) be the law of \(X_t\). For two Gaussian measures \(\mathcal N(m_0,
+            C_0)\) and \(\mathcal N(m_1, C_1)\), the squared 2-Wasserstein distance is \[ W_2^2 = \lVert m_0 -
+            m_1\rVert^2 + \operatorname{Tr}\!\left( C_0 + C_1 - 2\big(C_1^{1/2} C_0 C_1^{1/2}\big)^{1/2} \right). \]
+            Here \[ \mu_t = \mathcal N(m_t, C_t), \quad \mu_\infty = \mathcal N(0, I), \quad C_t = (1 - e^{-2t}) I.
+            \] </p>
+        <p style="color:#9ca3af;"> Writing \(C_t = \sigma_t^2 I\) with \(\sigma_t^2 = 1 - e^{-2t}\), in dimension \(2\)
+            this simplifies to \[ W_2^2(\mu_t,\mu_\infty) = \lVert m_t\rVert^2 + 2\big(\sigma_t^2 + 1 - 2\sigma_t\big).
+            \] Since \(\lVert m_t\rVert^2 = e^{-2t}\lVert x_0\rVert^2\) and \(\sigma_t^2 = 1 - e^{-2t}\), we get \[
+            W_2^2(\mu_t,\mu_\infty) = e^{-2t}\lVert x_0\rVert^2 + 2\big(1 - \sqrt{1 - e^{-2t}}\big)^2. \] For the
+            initial radius used in the app, \(\lVert x_0\rVert \approx 3\), \[ \boxed{ W_2^2(\mu_t,\mu_\infty) =
+            9e^{-2t} + 2\big(1 - \sqrt{1 - e^{-2t}}\big)^2. } \] </p>
+        <p style="color:#9ca3af;"> As \(t \to \infty\), we can expand \(\sqrt{1 - e^{-2t}} = 1 - \tfrac12 e^{-2t} +
+            O(e^{-4t})\), so \[ 2\big(1 - \sqrt{1 - e^{-2t}}\big)^2 = O(e^{-4t}), \] and the leading term is \[
+            W_2^2(\mu_t,\mu_\infty) \sim 9e^{-2t}, \qquad W_2(\mu_t,\mu_\infty) \sim 3e^{-t}. \] Thus the <em>true
+                law</em> converges exponentially fast in Wasserstein distance with rate \(1\). If we define a “mixing
+            time” \[ t_\varepsilon := \inf\{t \ge 0 : W_2(\mu_t,\mu_\infty) \le \varepsilon\}, \] then for \(\varepsilon
+            \ll \lVert x_0\rVert\), \[ \boxed{ t_\varepsilon \approx \log\frac{\lVert x_0\rVert}{\varepsilon}
+            \quad\text{so, for the app,}\quad t_\varepsilon \approx \log\frac{3}{\varepsilon}. } \] </p>
+        <h3 style="font-size: 0.98rem; margin: 1rem 0 0.25rem;"> True law vs empirical law: role of \(N\) </h3>
+        <p style="color:#9ca3af;"> On the screen we never see \(\mu_t\) directly. Instead we see the empirical measure
+            of \(N\) simulated particles \[ \widehat\mu_t^N = \frac{1}{N}\sum_{i=1}^N \delta_{X_t^{(i)}}. \] The
+            relevant quantity is \[ W_2\big(\widehat\mu_t^N,\mu_\infty\big), \] which we can bound using the triangle
+            inequality: \[ W_2\big(\widehat\mu_t^N,\mu_\infty\big) \le W_2\big(\widehat\mu_t^N,\mu_t\big) +
+            W_2\big(\mu_t,\mu_\infty\big). \] </p>
+        <p style="color:#9ca3af;"> Interpretation:
+        <ul style="margin:0.4rem 0 0.6rem 1.1rem; padding-left:0;">
+            <li><b>\(W_2(\mu_t,\mu_\infty)\)</b> – <i>mixing / dynamical error</i>: how far the SDE's <em>true</em> law
+                is from equilibrium at time \(t\) (decays like \(3e^{-t}\)).
+            </li>
+            <li><b>\(W_2(\widehat\mu_t^N,\mu_t)\)</b> – <i>sampling / Monte Carlo error</i>: how well \(N\) particles
+                approximate \(\mu_t\).
+            </li>
+        </ul>
+        </p> <p style="color:#9ca3af;"> For many “nice” distributions in \(\mathbb{R}^2\) (including Gaussians), one has
+        \[ \mathbb{E}\,W_2\big(\widehat\mu_t^N,\mu_t\big) \approx \frac{C}{\sqrt{N}}, \] for some dimension-dependent
+        constant \(C = O(1)\). So a good heuristic is \[ \boxed{ \mathbb{E}\,W_2\big(\widehat\mu_t^N,\mu_\infty\big)
+        \;\lesssim\; 3e^{-t} + \frac{C}{\sqrt{N}}. } \] </p>
+        <p style="color:#9ca3af;"> Two important consequences: </p>
+        <ul style="margin:0.4rem 0 0.8rem 1.1rem; padding-left:0; color:#9ca3af;">
+            <li><b>Sampling floor.</b> Even as \(t \to \infty\), the error does not go to zero; it saturates at \(\sim
+                C/\sqrt{N}\). This is the “graininess” you can still see in the cloud at long times.
+            </li>
+            <li><b>No point mixing beyond the Monte Carlo scale.</b> For fixed \(N\), once \(3e^{-t} \ll C/\sqrt{N}\),
+                further time evolution doesn’t make the <em>empirical</em> cloud visibly closer to the Gaussian – you
+                are limited by sampling noise.
+            </li>
+        </ul>
+        <h3 style="font-size: 0.98rem; margin: 1rem 0 0.25rem;"> Joint condition on \(N\) and \(\varepsilon\) </h3>
+        <p style="color:#9ca3af;"> Suppose we want (in expectation) \[
+            \mathbb{E}\,W_2\big(\widehat\mu_t^N,\mu_\infty\big) \lesssim \varepsilon. \] A natural way is to require \[
+            3 e^{-t} \lesssim \frac{\varepsilon}{2}, \qquad \frac{C}{\sqrt{N}} \lesssim \frac{\varepsilon}{2}. \] This
+            yields \[ t \gtrsim \log\frac{6}{\varepsilon}, \qquad N \gtrsim \left(\frac{2C}{\varepsilon}\right)^2.
+            \] </p>
+        <p style="color:#9ca3af;"> In words:
+        <ul style="margin:0.4rem 0 0.6rem 1.1rem; padding-left:0;">
+            <li> For fixed \(N\), there is a <b>minimal achievable tolerance</b> of order \(1/\sqrt{N}\); you cannot
+                make the empirical cloud closer than this to the invariant law without increasing the number of
+                particles.
+            </li>
+            <li> As long as \(\varepsilon \gg C/\sqrt{N}\), the <b>relevant mixing time</b> is essentially the same as
+                for the true law: \[ t_\varepsilon^{(N)} \approx \log\frac{3}{\varepsilon}. \]
+            </li>
+            <li> If you choose \(\varepsilon\) right at the Monte Carlo floor \(\varepsilon \sim C/\sqrt{N}\), then the
+                time where dynamics and sampling error balance is \[ 3e^{-t} \approx \frac{C}{\sqrt{N}}
+                \quad\Rightarrow\quad t \approx \log\Big(\frac{3\sqrt{N}}{C}\Big), \] so “time until no further visible
+                improvement” grows only logarithmically in \(\sqrt{N}\).
+            </li>
+        </ul>
+        </p> <p style="color:#9ca3af;"> The app therefore illustrates two different types of convergence at once:
+        exponential convergence of the <em>true</em> law towards the invariant Gaussian, and the slower, \(N^{-1/2}\)
+        convergence of the <em>empirical</em> cloud you actually see on the screen. </p></section>
+</div>
+
+
+<script>
+    // === Simulation parameters ===
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const histCanvas = document.getElementById("histCanvas");
+    const hctx = histCanvas.getContext("2d");
+    const histCard = document.getElementById("histCard");
+
+    // NEW: Wasserstein distance plot
+    const w2Canvas = document.getElementById("w2Canvas");
+    const wctx = w2Canvas.getContext("2d");
+    const w2Card = document.getElementById("w2Card");
+
+    let simTime = 0.0;
+
+    const worldRadius = 4.0;              // simulate in [-R, R]^2
+    let numParticles = 1200;              // used in density mode
+
+    // SLOWER dynamics
+    const dt = 0.005;
+    const substepsPerFrame = 1;
+    const sqrt2 = Math.sqrt(2.0);
+
+    let omega = 2.0;
+    let particles = [];
+    let running = true;
+    let mode = "density";                 // "density" or "trajectories"
+    const TRAJ_COUNT = 5;
+
+    // Colours for trajectories
+    const trajColors = [
+      "#22c55e", "#3b82f6", "#eab308", "#f97316", "#ec4899"
+    ];
+
+    // View info for coordinate transform
+    const view = { w: canvas.width, h: canvas.height };
+    const marginFrac = 0.08;
+
+    // Histogram settings
+    const maxRHist = 4.0;
+    const histBins = 30;
+    const dr = maxRHist / histBins;
+    const fMaxRayleigh = Math.exp(-0.5);
+    const yMaxFixed = fMaxRayleigh * 1.4;
+
+    // DOM elements
+    const omegaRange = document.getElementById("omegaRange");
+    const omegaValue = document.getElementById("omegaValue");
+    const particleRange = document.getElementById("particleRange");
+    const particleValue = document.getElementById("particleValue");
+    const modeSelect = document.getElementById("modeSelect");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resetBtn = document.getElementById("resetBtn");
+
+    omegaValue.textContent = omega.toFixed(1);
+    particleValue.textContent = numParticles.toString();
+
+    // Gaussian RNG
+    function randn() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    // World -> canvas
+    function worldToCanvas(x, y) {
+      const w = view.w;
+      const h = view.h;
+      const minSide = Math.min(w, h);
+      const usable = (1 - 2 * marginFrac) * minSide;
+      const scale = usable / (2 * worldRadius);
+      const cx = w / 2 + x * scale;
+      const cy = h / 2 - y * scale;
+      return [cx, cy];
+    }
+
+    // Initialise on annulus
+    function initParticles() {
+      particles = [];
+      const R0 = 3.0;
+      const sigmaR = 0.3;
+      const count = (mode === "density") ? numParticles : TRAJ_COUNT;
+
+      for (let i = 0; i < count; i++) {
+        const theta = 2 * Math.PI * Math.random();
+        const r = Math.max(0, R0 + sigmaR * randn());
+        const x = r * Math.cos(theta);
+        const y = r * Math.sin(theta);
+        particles.push({
+          x, y,
+          prevX: x, prevY: y,
+          path: mode === "trajectories" ? [{ x, y }] : null
+        });
+      }
+    }
+
+    // Drift
+    function drift(px, py) {
+      const bx = -px;
+      const by = -py;
+      const jx = -py;
+      const jy = px;
+      return { dx: bx + omega * jx, dy: by + omega * jy };
+    }
+
+    // Euler–Maruyama
+    function stepParticles() {
+      const sqrt2dt = sqrt2 * Math.sqrt(dt);
+      for (let k = 0; k < substepsPerFrame; k++) {
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.prevX = p.x;
+          p.prevY = p.y;
+
+          const { dx, dy } = drift(p.x, p.y);
+          p.x += dx * dt + sqrt2dt * randn();
+          p.y += dy * dt + sqrt2dt * randn();
+
+          const r2 = p.x * p.x + p.y * p.y;
+          const maxR = 3.5 * worldRadius;
+          if (r2 > maxR * maxR) {
+            p.x *= 0.7;
+            p.y *= 0.7;
+          }
+
+          if (mode === "trajectories" && p.path) {
+            p.path.push({ x: p.x, y: p.y });
+            if (p.path.length > 4000) p.path.shift();
+          }
+        }
+      }
+
+      // NEW: advance simulation time
+      simTime += dt * substepsPerFrame;
+    }
+
+
+    // Vector field
+    function drawVectorField() {
+      const gridN = 15;
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = 1;
+      const fieldRadius = 0.8 * worldRadius;
+
+      for (let i = 0; i < gridN; i++) {
+        for (let j = 0; j < gridN; j++) {
+          const sx = i / (gridN - 1);
+          const sy = j / (gridN - 1);
+          const gx = (sx - 0.5) * 2 * fieldRadius;
+          const gy = (sy - 0.5) * 2 * fieldRadius;
+
+          let vx = -gy * omega;
+          let vy = gx * omega;
+          const norm = Math.hypot(vx, vy);
+          if (norm < 1e-4) continue;
+          vx /= norm; vy /= norm;
+
+          const [cx, cy] = worldToCanvas(gx, gy);
+          const arrowLen = 18;
+          const ex = cx + vx * arrowLen;
+          const ey = cy - vy * arrowLen;
+
+          ctx.strokeStyle = "rgba(203, 213, 225, 0.85)";
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          const headSize = 4.5;
+          const angle = Math.atan2(cy - ey, ex - cx);
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(
+            ex - headSize * Math.cos(angle - Math.PI / 7),
+            ey + headSize * Math.sin(angle - Math.PI / 7)
+          );
+          ctx.lineTo(
+            ex - headSize * Math.cos(angle + Math.PI / 7),
+            ey + headSize * Math.sin(angle + Math.PI / 7)
+          );
+          ctx.closePath();
+          ctx.fillStyle = "rgba(203, 213, 225, 0.85)";
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Particles / trajectories
+    function drawParticles() {
+      if (mode === "density") {
+        ctx.save();
+        ctx.fillStyle = "rgba(56, 189, 248, 0.96)";
+        for (const p of particles) {
+          const [cx, cy] = worldToCanvas(p.x, p.y);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 2.1, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const color = trajColors[i % trajColors.length];
+
+          if (p.path && p.path.length > 1) {
+            ctx.strokeStyle = color + "CC";
+            ctx.beginPath();
+            const first = p.path[0];
+            let [cx0, cy0] = worldToCanvas(first.x, first.y);
+            ctx.moveTo(cx0, cy0);
+            for (let k = 1; k < p.path.length; k++) {
+              const pt = p.path[k];
+              const [cx, cy] = worldToCanvas(pt.x, pt.y);
+              ctx.lineTo(cx, cy);
+            }
+            ctx.stroke();
+          }
+
+          const [cx, cy] = worldToCanvas(p.x, p.y);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 2.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Radial histogram (density mode only)
+    function updateHistogram() {
+      if (mode !== "density") return; // do nothing in trajectories mode
+
+      const w = histCanvas.width;
+      const h = histCanvas.height;
+      hctx.clearRect(0, 0, w, h);
+
+      const left = 40, right = 10, top = 10, bottom = 28;
+      const plotW = w - left - right;
+      const plotH = h - top - bottom;
+
+      const counts = new Array(histBins).fill(0);
+      const N = particles.length || 1;
+
+      for (const p of particles) {
+        const r = Math.hypot(p.x, p.y);
+        if (r >= 0 && r < maxRHist) {
+          const bin = Math.floor(r / dr);
+          if (bin >= 0 && bin < histBins) counts[bin]++;
+        }
+      }
+
+      const densities = counts.map(c => c / (N * dr));
+
+      const theory = [];
+      const rCenters = [];
+      for (let i = 0; i < histBins; i++) {
+        const r = (i + 0.5) * dr;
+        const f = r * Math.exp(-0.5 * r * r);
+        rCenters.push(r);
+        theory.push(f);
+      }
+
+      const yMax = yMaxFixed;
+
+      hctx.save();
+      hctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
+      hctx.lineWidth = 1;
+
+      // axes
+      hctx.beginPath();
+      hctx.moveTo(left, h - bottom);
+      hctx.lineTo(left + plotW, h - bottom);
+      hctx.stroke();
+
+      hctx.beginPath();
+      hctx.moveTo(left, h - bottom);
+      hctx.lineTo(left, top);
+      hctx.stroke();
+
+      hctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+      hctx.font = "10px system-ui, sans-serif";
+      hctx.textAlign = "center";
+      hctx.textBaseline = "top";
+      hctx.fillText("0", left, h - bottom + 3);
+      hctx.fillText(maxRHist.toFixed(1), left + plotW, h - bottom + 3);
+      hctx.fillText("r", left + plotW / 2, h - 14);
+
+      hctx.save();
+      hctx.translate(10, top + plotH / 2);
+      hctx.rotate(-Math.PI / 2);
+      hctx.textAlign = "center";
+      hctx.textBaseline = "top";
+      hctx.fillText("density", 0, 0);
+      hctx.restore();
+
+      const barW = (plotW / histBins) * 0.9;
+      const barGap = (plotW / histBins) * 0.1;
+
+      for (let i = 0; i < histBins; i++) {
+        const dens = densities[i];
+        const barH = Math.min(dens, yMax) / yMax * plotH;
+        const x = left + i * (plotW / histBins) + barGap / 2;
+        const y = h - bottom - barH;
+        hctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        hctx.fillRect(x, y, barW, barH);
+      }
+
+      hctx.beginPath();
+      for (let i = 0; i < rCenters.length; i++) {
+        const r = rCenters[i];
+        const f = theory[i];
+        const x = left + (r / maxRHist) * plotW;
+        const y = h - bottom - (f / yMax) * plotH;
+        if (i === 0) hctx.moveTo(x, y);
+        else hctx.lineTo(x, y);
+      }
+      hctx.strokeStyle = "rgba(239, 68, 68, 0.9)";
+      hctx.lineWidth = 1.5;
+      hctx.stroke();
+
+      hctx.restore();
+    }
+
+        // === Wasserstein distance plot ===
+    function w2Squared(t, r0 = 3.0) {
+      // W2^2(μ_t, μ_∞) = r0^2 e^{-2t} + 2 (1 - sqrt(1 - e^{-2t}))^2
+      const e2t = Math.exp(-2 * t);
+      const term = 1 - Math.sqrt(Math.max(0, 1 - e2t)); // safety
+      return r0 * r0 * e2t + 2 * term * term;
+    }
+
+    function updateW2Plot() {
+      const w = w2Canvas.width;
+      const h = w2Canvas.height;
+      wctx.clearRect(0, 0, w, h);
+
+      const left = 40, right = 10, top = 10, bottom = 28;
+      const plotW = w - left - right;
+      const plotH = h - top - bottom;
+
+      // Time window to display
+      const tMaxPlot = 8.0;       // seconds of simulated time shown on x-axis
+      const tEnd = Math.min(simTime, tMaxPlot);
+
+      // y-axis max: slightly above W2(0) for nice padding
+      const W0 = Math.sqrt(w2Squared(0, 3.0)); // initial distance
+      const yMax = W0 * 1.1;                   // a bit of headroom
+
+      wctx.save();
+      wctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
+      wctx.lineWidth = 1;
+
+      // Axes
+      wctx.beginPath();
+      wctx.moveTo(left, h - bottom);
+      wctx.lineTo(left + plotW, h - bottom);
+      wctx.stroke();
+
+      wctx.beginPath();
+      wctx.moveTo(left, h - bottom);
+      wctx.lineTo(left, top);
+      wctx.stroke();
+
+      // Axis labels
+      wctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+      wctx.font = "10px system-ui, sans-serif";
+      wctx.textAlign = "center";
+      wctx.textBaseline = "top";
+      wctx.fillText("0", left, h - bottom + 3);
+      wctx.fillText(tMaxPlot.toFixed(1), left + plotW, h - bottom + 3);
+      wctx.fillText("t", left + plotW / 2, h - 14);
+
+      // y-axis label "W₂"
+      wctx.save();
+      wctx.translate(10, top + plotH / 2);
+      wctx.rotate(-Math.PI / 2);
+      wctx.textAlign = "center";
+      wctx.textBaseline = "top";
+      wctx.fillText("W₂", 0, 0);
+      wctx.restore();
+
+      // Curve: W2(t) from 0 to tEnd
+      const N = 200;
+      wctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        const t = (tEnd * i) / (N - 1);
+        const W = Math.sqrt(w2Squared(t, 3.0));
+        const x = left + (t / tMaxPlot) * plotW;
+        const y = h - bottom - (W / yMax) * plotH;
+        if (i === 0) wctx.moveTo(x, y);
+        else wctx.lineTo(x, y);
+      }
+      wctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+      wctx.lineWidth = 1.5;
+      wctx.stroke();
+
+      // Marker at current time
+      const tClamped = Math.min(simTime, tMaxPlot);
+      const xNow = left + (tClamped / tMaxPlot) * plotW;
+      wctx.setLineDash([4, 4]);
+      wctx.strokeStyle = "rgba(148, 163, 184, 0.6)";
+      wctx.beginPath();
+      wctx.moveTo(xNow, h - bottom);
+      wctx.lineTo(xNow, top);
+      wctx.stroke();
+      wctx.setLineDash([]);
+
+      // Current value label
+      const Wnow = Math.sqrt(w2Squared(simTime, 3.0));
+      wctx.textAlign = "right";
+      wctx.textBaseline = "top";
+      wctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+      wctx.fillText(`W₂ ≈ ${Wnow.toFixed(2)}`, left + plotW, top + 2);
+
+      wctx.restore();
+    }
+
+
+    // Main loop
+    function animate() {
+      if (running) {
+        stepParticles();
+
+        if (mode === "density") {
+          ctx.fillStyle = "rgba(5, 8, 21, 0.15)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.fillStyle = "rgba(2, 6, 23, 1)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        drawVectorField();
+        drawParticles();
+        if (mode === "density") {
+            updateHistogram();
+            updateW2Plot();
+        }
+      }
+      requestAnimationFrame(animate);
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const size = Math.min(rect.width, window.innerHeight * 0.7);
+      canvas.width = size;
+      canvas.height = size;
+      view.w = size;
+      view.h = size;
+      ctx.fillStyle = "rgba(2, 6, 23, 1)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawVectorField();
+      drawParticles();
+    }
+
+    function resizeHistCanvas() {
+      const rect = histCanvas.getBoundingClientRect();
+      const width = rect.width || 400;
+      const height = rect.height || 180;
+      histCanvas.width = width;
+      histCanvas.height = height;
+    }
+
+    function resizeW2Canvas() {
+      const rect = w2Canvas.getBoundingClientRect();
+      const width = rect.width || 400;
+      const height = rect.height || 160;
+      w2Canvas.width = width;
+      w2Canvas.height = height;
+    }
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      resizeHistCanvas();
+      resizeW2Canvas();
+    });
+
+    // Controls
+    omegaRange.addEventListener("input", (e) => {
+      omega = parseFloat(e.target.value);
+      omegaValue.textContent = omega.toFixed(1);
+    });
+
+    particleRange.addEventListener("input", (e) => {
+      const val = parseInt(e.target.value);
+      if (mode === "density") {
+        numParticles = val;
+        particleValue.textContent = numParticles.toString();
+        simTime = 0.0;
+        initParticles();
+      } else {
+        particleValue.textContent = `${val} (density mode)`;
+      }
+    });
+
+    modeSelect.addEventListener("change", (e) => {
+      mode = e.target.value;
+
+      if (mode === "density") {
+        particleRange.disabled = false;
+        particleValue.textContent = numParticles.toString();
+        histCard.style.display = "block";
+        w2Card.style.display = "block";   // show
+      } else {
+        particleRange.disabled = true;
+        particleValue.textContent = `${TRAJ_COUNT} (fixed)`;
+        histCard.style.display = "none";   // hide histogram in trajectory mode
+        w2Card.style.display = "none";   // show
+      }
+      initParticles();
+    });
+
+    toggleBtn.addEventListener("click", () => {
+      running = !running;
+      toggleBtn.textContent = running ? "⏸ Pause" : "▶ Resume";
+    });
+
+    resetBtn.addEventListener("click", () => {
+      simTime = 0.0;       // reset simulation time
+      initParticles();     // reset particle positions
+      updateHistogram();   // redraw histogram at t = 0
+      updateW2Plot();      // redraw W₂ curve starting from t = 0
+    });
+
+    // Start
+    resizeCanvas();
+    resizeHistCanvas();
+    resizeW2Canvas();
+    initParticles();
+    updateHistogram();
+    updateW2Plot();
+    requestAnimationFrame(animate);
+</script>
+</body>
+</html>
